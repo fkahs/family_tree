@@ -6,6 +6,8 @@ const partnerSelect = document.getElementById('partnerSelect');
 const parent1Select = document.getElementById('parent1Select');
 const parent2Select = document.getElementById('parent2Select');
 const bloodInput = document.getElementById('bloodInput');
+const inheritInput = document.getElementById('inheritInput');
+const inheritCustomInput = document.getElementById('inheritCustomInput');
 const diseaseInput = document.getElementById('diseaseInput');
 const noteInput = document.getElementById('noteInput');
 
@@ -15,8 +17,15 @@ const autoGeneArea = document.getElementById('autoGeneArea');
 const autoResultBox = document.getElementById('autoResultBox');
 
 const canvasArea = document.getElementById('canvasArea');
+const worldLayer = document.getElementById('worldLayer');
 const nodesLayer = document.getElementById('nodesLayer');
 const linesLayer = document.getElementById('linesLayer');
+const zoomInBtn = document.getElementById('zoomInBtn');
+const zoomOutBtn = document.getElementById('zoomOutBtn');
+const resetViewBtn = document.getElementById('resetViewBtn');
+const zoomLabel = document.getElementById('zoomLabel');
+
+const toggleAllNotesBtn = document.getElementById('toggleAllNotesBtn');
 const saveImgBtn = document.getElementById('saveImgBtn');
 const clearBtn = document.getElementById('clearBtn');
 
@@ -26,14 +35,18 @@ const editPhotoInput = document.getElementById('editPhotoInput');
 const editNameInput = document.getElementById('editNameInput');
 const editGenderInput = document.getElementById('editGenderInput');
 const editBloodInput = document.getElementById('editBloodInput');
+const editInheritInput = document.getElementById('editInheritInput');
+const editInheritCustomInput = document.getElementById('editInheritCustomInput');
 const editDiseaseInput = document.getElementById('editDiseaseInput');
 const editParent1Select = document.getElementById('editParent1Select');
 const editParent2Select = document.getElementById('editParent2Select');
 const editNoteInput = document.getElementById('editNoteInput');
 const cancelEditBtn = document.getElementById('cancelEditBtn');
 
-const NODE_W = 124;
+const NODE_W = 148;
 const CIRCLE_SIZE = 88;
+const WORLD_W = 2400;
+const WORLD_H = 1600;
 const TRUNK_COLOR = '#8b6a47';
 const TRUNK_WIDTH = 8;
 
@@ -44,8 +57,140 @@ let selectedId = null;
 let editingId = null;
 let linkingState = null;
 
+// 확대/축소 및 배경 이동 상태
+let view = { scale: 1, x: 0, y: 0 };
+let spacePressed = false;
+const activePointers = new Map();
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+let panState = null;
+
 const defaultMaleImg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23dbeafe'/%3E%3Ctext x='50' y='65' font-size='48' text-anchor='middle' fill='%232563eb'%3E%E7%94%B7%3C/text%3E%3C/svg%3E";
 const defaultFemaleImg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23fce7f3'/%3E%3Ctext x='50' y='65' font-size='48' text-anchor='middle' fill='%23db2777'%3E%E5%A5%B3%3C/text%3E%3C/svg%3E";
+
+function applyViewTransform() {
+    worldLayer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    zoomLabel.textContent = `${Math.round(view.scale * 100)}%`;
+}
+
+function setZoom(nextScale, anchorX, anchorY) {
+    const clamped = Math.max(0.35, Math.min(2.5, nextScale));
+    const rect = canvasArea.getBoundingClientRect();
+    const ax = anchorX ?? rect.width / 2;
+    const ay = anchorY ?? rect.height / 2;
+
+    const worldX = (ax - view.x) / view.scale;
+    const worldY = (ay - view.y) / view.scale;
+
+    view.scale = clamped;
+    view.x = ax - worldX * view.scale;
+    view.y = ay - worldY * view.scale;
+    applyViewTransform();
+}
+
+zoomInBtn?.addEventListener('click', () => setZoom(view.scale * 1.15));
+zoomOutBtn?.addEventListener('click', () => setZoom(view.scale / 1.15));
+resetViewBtn?.addEventListener('click', () => {
+    view = { scale: 1, x: 0, y: 0 };
+    applyViewTransform();
+});
+
+canvasArea?.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvasArea.getBoundingClientRect();
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    setZoom(view.scale * factor, e.clientX - rect.left, e.clientY - rect.top);
+}, { passive: false });
+
+// 배경 드래그 이동 & 두 손가락 핀치 줌
+canvasArea?.addEventListener('pointerdown', (e) => {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        pinchStartScale = view.scale;
+        panState = null;
+        return;
+    }
+
+    const isBackgroundTarget = e.target === canvasArea || e.target === worldLayer || e.target === nodesLayer;
+    if (isBackgroundTarget || spacePressed || e.button === 1) {
+        selectedId = null;
+        document.querySelectorAll('.person-node').forEach((n) => n.classList.remove('selected'));
+        panState = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: view.x,
+            origY: view.y
+        };
+        canvasArea.classList.add('panning');
+        canvasArea.setPointerCapture(e.pointerId);
+    }
+});
+
+canvasArea?.addEventListener('pointermove', (e) => {
+    if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointers.size === 2 && pinchStartDist > 0) {
+        const pts = [...activePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const rect = canvasArea.getBoundingClientRect();
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        setZoom(pinchStartScale * (dist / pinchStartDist), midX, midY);
+        return;
+    }
+
+    if (panState && panState.pointerId === e.pointerId) {
+        view.x = panState.origX + (e.clientX - panState.startX);
+        view.y = panState.origY + (e.clientY - panState.startY);
+        applyViewTransform();
+    }
+});
+
+function releaseCanvasPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) pinchStartDist = 0;
+    if (panState && panState.pointerId === e.pointerId) {
+        panState = null;
+        canvasArea.classList.remove('panning');
+        if (canvasArea.hasPointerCapture(e.pointerId)) canvasArea.releasePointerCapture(e.pointerId);
+    }
+}
+canvasArea?.addEventListener('pointerup', releaseCanvasPointer);
+canvasArea?.addEventListener('pointercancel', releaseCanvasPointer);
+
+// 접기/펼치기 버튼 (폼 & 모달)
+document.querySelectorAll('.collapse-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.target);
+        if (!target) return;
+        const isCollapsed = target.classList.toggle('collapsed');
+        btn.setAttribute('aria-expanded', String(!isCollapsed));
+        const icon = btn.querySelector('.collapse-icon');
+        if (icon) icon.textContent = isCollapsed ? '▸' : '▾';
+    });
+});
+
+// 직접 입력 토글
+function syncInheritCustom(selectEl, inputEl) {
+    if (!selectEl || !inputEl) return;
+    inputEl.classList.toggle('hidden', selectEl.value !== 'custom');
+}
+inheritInput?.addEventListener('change', () => syncInheritCustom(inheritInput, inheritCustomInput));
+editInheritInput?.addEventListener('change', () => syncInheritCustom(editInheritInput, editInheritCustomInput));
+
+function resolveInheritType(selectEl, customEl) {
+    if (!selectEl) return '상염색체 열성';
+    if (selectEl.value === 'custom') {
+        return (customEl?.value || '').trim() || '직접입력';
+    }
+    return selectEl.value;
+}
 
 geneModeRadios.forEach((radio) => {
     radio.addEventListener('change', (e) => {
@@ -106,10 +251,11 @@ function getBloodShort(g) {
     return 'O형';
 }
 
-function getDiseaseShort(d) {
-    if (d === 'dd') return '발현';
-    if (d === 'Nd') return '보인';
-    return '정상';
+function formatDiseaseLabel(person) {
+    const inheritType = person.inheritType || '상염색체 열성';
+    if (person.disease === 'Nd') return `보인(${inheritType})-${person.disease}`;
+    if (person.disease === 'dd') return `발현(${inheritType})-${person.disease}`;
+    return '정상(NN)';
 }
 
 function togglePartnerLink(idA, idB) {
@@ -127,6 +273,7 @@ personForm?.addEventListener('submit', (e) => {
     const mode = document.querySelector('input[name="geneMode"]:checked')?.value || 'manual';
     let blood = bloodInput?.value || 'OO';
     let disease = diseaseInput?.value || 'NN';
+    const inheritType = resolveInheritType(inheritInput, inheritCustomInput);
     const partnerId = partnerSelect?.value ? Number(partnerSelect.value) : null;
     const p1Id = parent1Select?.value ? Number(parent1Select.value) : null;
     const p2Id = parent2Select?.value ? Number(parent2Select.value) : null;
@@ -156,10 +303,12 @@ personForm?.addEventListener('submit', (e) => {
             hasCustomPhoto: Boolean(file),
             blood,
             disease,
+            inheritType,
             note: (noteInput?.value || '').trim(),
+            noteCollapsed: false,
             parents: [p1Id, p2Id].filter(Boolean),
-            x: 50 + (people.length % 5) * 150,
-            y: 45 + Math.floor(people.length / 5) * 185
+            x: 120 + (people.length % 5) * 185,
+            y: 110 + Math.floor(people.length / 5) * 215
         };
         people.push(person);
         if (partnerId) togglePartnerLink(partnerId, person.id);
@@ -175,6 +324,10 @@ personForm?.addEventListener('submit', (e) => {
         render();
         personForm.reset();
         if (photoInput) photoInput.value = '';
+        if (inheritCustomInput) {
+            inheritCustomInput.value = '';
+            inheritCustomInput.classList.add('hidden');
+        }
         if (manualGeneArea) manualGeneArea.style.display = 'block';
         if (autoGeneArea) autoGeneArea.style.display = 'none';
     };
@@ -213,6 +366,18 @@ function openEditModal(person) {
     editDiseaseInput.value = person.disease;
     editNoteInput.value = person.note || '';
 
+    const presetTypes = ['상염색체 열성', '상염색체 우성', 'X연관 열성', 'X연관 우성', '미토콘드리아'];
+    const currentType = person.inheritType || '상염색체 열성';
+    if (presetTypes.includes(currentType)) {
+        editInheritInput.value = currentType;
+        editInheritCustomInput.value = '';
+        editInheritCustomInput.classList.add('hidden');
+    } else {
+        editInheritInput.value = 'custom';
+        editInheritCustomInput.value = currentType;
+        editInheritCustomInput.classList.remove('hidden');
+    }
+
     const candidates = people.filter((p) => p.id !== person.id);
     const opts = '<option value="">-- 선택 안함 --</option>' + candidates.map((p) =>
         `<option value="${p.id}">[${p.gender === 'male' ? '男' : '女'}] ${p.name}</option>`
@@ -246,6 +411,7 @@ editForm?.addEventListener('submit', (e) => {
         person.gender = editGenderInput.value;
         person.blood = editBloodInput.value;
         person.disease = editDiseaseInput.value;
+        person.inheritType = resolveInheritType(editInheritInput, editInheritCustomInput);
         person.note = editNoteInput.value.trim();
 
         const p1 = editParent1Select.value ? Number(editParent1Select.value) : null;
@@ -274,16 +440,41 @@ editForm?.addEventListener('submit', (e) => {
     }
 });
 
+window.toggleCardNote = function(id) {
+    const p = people.find((item) => item.id === id);
+    if (!p) return;
+    p.noteCollapsed = !p.noteCollapsed;
+    render();
+};
+
+toggleAllNotesBtn?.addEventListener('click', () => {
+    const withNotes = people.filter((p) => p.note);
+    if (withNotes.length === 0) return;
+    const shouldCollapse = withNotes.some((p) => !p.noteCollapsed);
+    withNotes.forEach((p) => { p.noteCollapsed = shouldCollapse; });
+    render();
+});
+
 function render() {
     if (!nodesLayer) return;
     nodesLayer.innerHTML = '';
     people.forEach((p) => {
+        const statusClass = p.disease === 'dd' ? 'affected' : (p.disease === 'Nd' ? 'carrier' : '');
         const node = document.createElement('div');
-        node.className = `person-node ${p.gender} ${p.disease === 'dd' ? 'affected' : ''} ${p.id === selectedId ? 'selected' : ''}`;
+        node.className = `person-node ${p.gender} ${statusClass} ${p.id === selectedId ? 'selected' : ''}`;
         node.style.left = `${p.x}px`;
         node.style.top = `${p.y}px`;
         node.dataset.id = p.id;
         node.tabIndex = 0;
+
+        const noteSection = p.note
+            ? `
+                <button type="button" class="note-toggle-btn" onclick="toggleCardNote(${p.id})">
+                    ${p.noteCollapsed ? '특이사항 펼치기 ▾' : '특이사항 접기 ▴'}
+                </button>
+                <div class="person-note ${p.noteCollapsed ? 'collapsed' : ''}">${p.note}</div>
+            `
+            : '';
 
         node.innerHTML = `
             <div class="circle-wrap">
@@ -294,8 +485,8 @@ function render() {
             </div>
             <div class="person-meta">
                 <div class="person-name">${p.name}</div>
-                <div class="person-gene">${getBloodShort(p.blood)} · ${getDiseaseShort(p.disease)}</div>
-                ${p.note ? `<div class="person-note">${p.note}</div>` : ''}
+                <div class="person-gene">${getBloodShort(p.blood)} · ${formatDiseaseLabel(p)}</div>
+                ${noteSection}
             </div>
         `;
 
@@ -312,22 +503,30 @@ function getCircleCenter(person) {
     };
 }
 
+function clientToWorld(clientX, clientY) {
+    const rect = canvasArea.getBoundingClientRect();
+    return {
+        x: (clientX - rect.left - view.x) / view.scale,
+        y: (clientY - rect.top - view.y) / view.scale
+    };
+}
+
 function bindNodeEvents(element, person) {
     const handle = element.querySelector('.link-handle');
 
     handle?.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        const rect = canvasArea.getBoundingClientRect();
-        linkingState = { fromId: person.id, x: e.clientX - rect.left, y: e.clientY - rect.top };
+        const pt = clientToWorld(e.clientX, e.clientY);
+        linkingState = { fromId: person.id, x: pt.x, y: pt.y };
         handle.setPointerCapture(e.pointerId);
         drawLines();
     });
 
     handle?.addEventListener('pointermove', (e) => {
         if (!linkingState) return;
-        const rect = canvasArea.getBoundingClientRect();
-        linkingState.x = e.clientX - rect.left;
-        linkingState.y = e.clientY - rect.top;
+        const pt = clientToWorld(e.clientX, e.clientY);
+        linkingState.x = pt.x;
+        linkingState.y = pt.y;
 
         document.querySelectorAll('.person-node').forEach((el) => {
             const r = el.querySelector('.circle-wrap').getBoundingClientRect();
@@ -349,9 +548,14 @@ function bindNodeEvents(element, person) {
     handle?.addEventListener('pointerup', finishLink);
     handle?.addEventListener('pointercancel', finishLink);
 
-    let dragging = false, movedDist = 0, startX, startY, initX, initY;
+    let dragging = false, movedDist = 0, startClientX, startClientY, initX, initY;
     element.addEventListener('pointerdown', (e) => {
-        if (e.target.classList.contains('delete-btn') || e.target.classList.contains('link-handle')) return;
+        if (
+            e.target.classList.contains('delete-btn') ||
+            e.target.classList.contains('link-handle') ||
+            e.target.classList.contains('note-toggle-btn') ||
+            spacePressed
+        ) return;
         e.stopPropagation();
         selectedId = person.id;
         document.querySelectorAll('.person-node').forEach((n) => n.classList.remove('selected'));
@@ -359,8 +563,8 @@ function bindNodeEvents(element, person) {
 
         dragging = true;
         movedDist = 0;
-        startX = e.clientX;
-        startY = e.clientY;
+        startClientX = e.clientX;
+        startClientY = e.clientY;
         initX = person.x;
         initY = person.y;
         element.setPointerCapture(e.pointerId);
@@ -369,13 +573,12 @@ function bindNodeEvents(element, person) {
 
     element.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        movedDist = Math.hypot(dx, dy);
+        const dx = (e.clientX - startClientX) / view.scale;
+        const dy = (e.clientY - startClientY) / view.scale;
+        movedDist = Math.hypot(e.clientX - startClientX, e.clientY - startClientY);
 
-        const rect = nodesLayer.getBoundingClientRect();
-        person.x = Math.max(0, Math.min(initX + dx, rect.width - NODE_W));
-        person.y = Math.max(0, Math.min(initY + dy, rect.height - (CIRCLE_SIZE + 46)));
+        person.x = Math.max(0, Math.min(initX + dx, WORLD_W - NODE_W));
+        person.y = Math.max(0, Math.min(initY + dy, WORLD_H - 180));
         element.style.left = `${person.x}px`;
         element.style.top = `${person.y}px`;
         drawLines();
@@ -471,6 +674,7 @@ function drawLines() {
 }
 
 document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') spacePressed = true;
     if (!editModal.classList.contains('hidden')) {
         if (e.key === 'Escape') closeEditModal();
         return;
@@ -479,10 +683,9 @@ document.addEventListener('keydown', (e) => {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || selectedId === null) return;
     const person = people.find((p) => p.id === selectedId);
     const nodeEl = document.querySelector(`.person-node[data-id="${selectedId}"]`);
-    if (!person || !nodeEl || !nodesLayer) return;
+    if (!person || !nodeEl) return;
 
     const step = e.shiftKey ? 30 : 10;
-    const rect = nodesLayer.getBoundingClientRect();
     let moved = false;
     if (e.key === 'ArrowLeft') { person.x -= step; moved = true; }
     else if (e.key === 'ArrowRight') { person.x += step; moved = true; }
@@ -495,12 +698,16 @@ document.addEventListener('keydown', (e) => {
     }
     if (moved) {
         e.preventDefault();
-        person.x = Math.max(0, Math.min(person.x, rect.width - NODE_W));
-        person.y = Math.max(0, Math.min(person.y, rect.height - (CIRCLE_SIZE + 46)));
+        person.x = Math.max(0, Math.min(person.x, WORLD_W - NODE_W));
+        person.y = Math.max(0, Math.min(person.y, WORLD_H - 180));
         nodeEl.style.left = `${person.x}px`;
         nodeEl.style.top = `${person.y}px`;
         drawLines();
     }
+});
+
+document.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') spacePressed = false;
 });
 
 window.deletePerson = function(id) {
@@ -532,6 +739,10 @@ saveImgBtn?.addEventListener('click', async () => {
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.scale, view.scale);
 
     ctx.strokeStyle = TRUNK_COLOR;
     ctx.lineWidth = TRUNK_WIDTH;
@@ -596,7 +807,7 @@ saveImgBtn?.addEventListener('click', async () => {
         ctx.save();
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = p.disease === 'dd' ? '#fef3c7' : '#eef6e4';
+        ctx.fillStyle = p.disease === 'dd' ? '#fef3c7' : (p.disease === 'Nd' ? '#e0f2fe' : '#eef6e4');
         ctx.fill();
         ctx.clip();
 
@@ -618,21 +829,25 @@ saveImgBtn?.addEventListener('click', async () => {
         ctx.fillStyle = '#1e293b';
         ctx.font = 'bold 13px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(p.name, cx, p.y + CIRCLE_SIZE + 18);
+        ctx.fillText(p.name, cx, p.y + CIRCLE_SIZE + 20);
 
         ctx.fillStyle = '#9a3412';
         ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(`${getBloodShort(p.blood)} · ${getDiseaseShort(p.disease)}`, cx, p.y + CIRCLE_SIZE + 32);
+        ctx.fillText(`${getBloodShort(p.blood)} · ${formatDiseaseLabel(p)}`, cx, p.y + CIRCLE_SIZE + 34);
 
-        if (p.note) {
+        if (p.note && !p.noteCollapsed) {
             ctx.fillStyle = '#475569';
             ctx.font = '10px sans-serif';
-            ctx.fillText(p.note.slice(0, 14), cx, p.y + CIRCLE_SIZE + 45);
+            ctx.fillText(p.note.slice(0, 18), cx, p.y + CIRCLE_SIZE + 48);
         }
     }
+
+    ctx.restore();
 
     const a = document.createElement('a');
     a.download = 'circle-family-tree.png';
     a.href = canvas.toDataURL('image/png');
     a.click();
 });
+
+applyViewTransform();

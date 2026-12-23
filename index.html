@@ -10,7 +10,7 @@
     <div class="container">
         <aside class="sidebar">
             <h2>🧬 가계도 메이커</h2>
-            <p class="desc">드래그로 이동, 클릭으로 수정, 🔗로 가로선 연결</p>
+            <p class="desc">드래그 이동 · 클릭 수정 · 🔗 연결 · 빈 곳 드래그/휠 줌</p>
 
             <form id="personForm">
                 <div class="form-group">
@@ -66,6 +66,18 @@
                         </select>
                     </div>
                     <div class="form-group">
+                        <label>유전 유형 (어떤 유전인지)</label>
+                        <select id="inheritInput">
+                            <option value="상염색체 열성" selected>상염색체 열성</option>
+                            <option value="상염색체 우성">상염색체 우성</option>
+                            <option value="X연관 열성">X연관 열성</option>
+                            <option value="X연관 우성">X연관 우성</option>
+                            <option value="미토콘드리아">미토콘드리아</option>
+                            <option value="custom">직접 입력</option>
+                        </select>
+                        <input type="text" id="inheritCustomInput" class="hidden mt-6" placeholder="예: 반성유전">
+                    </div>
+                    <div class="form-group">
                         <label>유전병 여부</label>
                         <select id="diseaseInput">
                             <option value="NN">정상 (NN)</option>
@@ -81,23 +93,38 @@
                     </div>
                 </div>
 
-                <div class="form-group">
-                    <label>특이사항 / 메모</label>
-                    <textarea id="noteInput" rows="2" placeholder=""></textarea>
+                <div class="form-group collapsible">
+                    <button type="button" class="collapse-btn" data-target="addNoteBody" aria-expanded="true">
+                        <span>특이사항 / 메모</span>
+                        <span class="collapse-icon">▾</span>
+                    </button>
+                    <div id="addNoteBody" class="collapse-body">
+                        <textarea id="noteInput" rows="2" placeholder=""></textarea>
+                    </div>
                 </div>
 
                 <button type="submit" class="btn-add">족보에 추가하기</button>
             </form>
 
             <div class="actions">
+                <button type="button" id="toggleAllNotesBtn" class="btn-secondary">카드 특이사항 모두 접기/펴기</button>
                 <button type="button" id="saveImgBtn" class="btn-save">이미지로 저장 (PNG)</button>
                 <button type="button" id="clearBtn" class="btn-clear">전체 초기화</button>
             </div>
         </aside>
 
         <main class="canvas-area" id="canvasArea">
-            <svg id="linesLayer"></svg>
-            <div id="nodesLayer"></div>
+            <div class="zoom-toolbar" aria-label="확대 및 이동 도구">
+                <button type="button" id="zoomOutBtn" title="축소">－</button>
+                <span id="zoomLabel">100%</span>
+                <button type="button" id="zoomInBtn" title="확대">＋</button>
+                <button type="button" id="resetViewBtn" title="위치·배율 초기화">초기화</button>
+            </div>
+
+            <div id="worldLayer">
+                <svg id="linesLayer"></svg>
+                <div id="nodesLayer"></div>
+            </div>
         </main>
     </div>
 
@@ -133,6 +160,18 @@
                     </select>
                 </div>
                 <div class="form-group">
+                    <label>유전 유형 (어떤 유전인지)</label>
+                    <select id="editInheritInput">
+                        <option value="상염색체 열성">상염색체 열성</option>
+                        <option value="상염색체 우성">상염색체 우성</option>
+                        <option value="X연관 열성">X연관 열성</option>
+                        <option value="X연관 우성">X연관 우성</option>
+                        <option value="미토콘드리아">미토콘드리아</option>
+                        <option value="custom">직접 입력</option>
+                    </select>
+                    <input type="text" id="editInheritCustomInput" class="hidden mt-6" placeholder="예: 반성유전">
+                </div>
+                <div class="form-group">
                     <label>유전병 여부</label>
                     <select id="editDiseaseInput">
                         <option value="NN">정상 (NN)</option>
@@ -148,9 +187,14 @@
                     <label>부모 2</label>
                     <select id="editParent2Select"><option value="">-- 선택 안함 --</option></select>
                 </div>
-                <div class="form-group">
-                    <label>특이사항 / 메모</label>
-                    <textarea id="editNoteInput" rows="2"></textarea>
+                <div class="form-group collapsible">
+                    <button type="button" class="collapse-btn" data-target="editNoteBody" aria-expanded="true">
+                        <span>특이사항 / 메모</span>
+                        <span class="collapse-icon">▾</span>
+                    </button>
+                    <div id="editNoteBody" class="collapse-body">
+                        <textarea id="editNoteInput" rows="2"></textarea>
+                    </div>
                 </div>
                 <div class="modal-actions">
                     <button type="submit" class="btn-add">저장</button>
