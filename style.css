@@ -142,8 +142,8 @@ hr { border: 0; border-top: 1px solid #e5ecd8; margin: 12px 0; }
     position: absolute;
     top: 0;
     left: 0;
-    width: 2400px;
-    height: 1600px;
+    width: 10000px;
+    height: 8000px;
     transform-origin: 0 0;
 }
 

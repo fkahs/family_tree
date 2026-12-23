@@ -57,33 +57,29 @@
                     <div class="form-group">
                         <label>혈액형 (유전자형)</label>
                         <select id="bloodInput">
+                            <option value="NONE" selected>선택 안함</option>
                             <option value="AA">A형 (AA)</option>
                             <option value="AO">A형 (AO)</option>
+                            <option value="A_">A형 (A_)</option>
                             <option value="BB">B형 (BB)</option>
                             <option value="BO">B형 (BO)</option>
+                            <option value="B_">B형 (B_)</option>
                             <option value="AB">AB형 (AB)</option>
-                            <option value="OO" selected>O형 (OO)</option>
+                            <option value="OO">O형 (OO)</option>
                         </select>
-                    </div>
-                    <div class="form-group">
-                        <label>유전 유형 (어떤 유전인지)</label>
-                        <select id="inheritInput">
-                            <option value="상염색체 열성" selected>상염색체 열성</option>
-                            <option value="상염색체 우성">상염색체 우성</option>
-                            <option value="X연관 열성">X연관 열성</option>
-                            <option value="X연관 우성">X연관 우성</option>
-                            <option value="미토콘드리아">미토콘드리아</option>
-                            <option value="custom">직접 입력</option>
-                        </select>
-                        <input type="text" id="inheritCustomInput" class="hidden mt-6" placeholder="예: 반성유전">
                     </div>
                     <div class="form-group">
                         <label>유전병 여부</label>
                         <select id="diseaseInput">
+                            <option value="NONE">선택 안함</option>
                             <option value="NN">정상 (NN)</option>
                             <option value="Nd">보인자 (Nd)</option>
                             <option value="dd">발현됨 (dd)</option>
                         </select>
+                    </div>
+                    <div class="form-group" id="inheritTypeArea">
+                        <label>유전 유형 (어떤 유전인지)</label>
+                        <input type="text" id="inheritInput" placeholder="예시:(곱슬,적록색맹,등)">
                     </div>
                 </div>
 
@@ -108,6 +104,9 @@
 
             <div class="actions">
                 <button type="button" id="toggleAllNotesBtn" class="btn-secondary">카드 특이사항 모두 접기/펴기</button>
+                <button type="button" id="saveJsonBtn" class="btn-secondary">중간저장 (JSON)</button>
+                <button type="button" id="loadJsonBtn" class="btn-secondary">불러오기 (JSON)</button>
+                <input type="file" id="loadJsonInput" accept="application/json,.json" class="hidden">
                 <button type="button" id="saveImgBtn" class="btn-save">이미지로 저장 (PNG)</button>
                 <button type="button" id="clearBtn" class="btn-clear">전체 초기화</button>
             </div>
@@ -151,33 +150,29 @@
                 <div class="form-group">
                     <label>혈액형 (유전자형)</label>
                     <select id="editBloodInput">
+                        <option value="NONE" selected>선택 안함</option>
                         <option value="AA">A형 (AA)</option>
                         <option value="AO">A형 (AO)</option>
+                        <option value="A_">A형 (A_)</option>
                         <option value="BB">B형 (BB)</option>
                         <option value="BO">B형 (BO)</option>
+                        <option value="B_">B형 (B_)</option>
                         <option value="AB">AB형 (AB)</option>
                         <option value="OO">O형 (OO)</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>유전 유형 (어떤 유전인지)</label>
-                    <select id="editInheritInput">
-                        <option value="상염색체 열성">상염색체 열성</option>
-                        <option value="상염색체 우성">상염색체 우성</option>
-                        <option value="X연관 열성">X연관 열성</option>
-                        <option value="X연관 우성">X연관 우성</option>
-                        <option value="미토콘드리아">미토콘드리아</option>
-                        <option value="custom">직접 입력</option>
-                    </select>
-                    <input type="text" id="editInheritCustomInput" class="hidden mt-6" placeholder="예: 반성유전">
-                </div>
-                <div class="form-group">
                     <label>유전병 여부</label>
                     <select id="editDiseaseInput">
+                        <option value="NONE">선택 안함</option>
                         <option value="NN">정상 (NN)</option>
                         <option value="Nd">보인자 (Nd)</option>
                         <option value="dd">발현됨 (dd)</option>
                     </select>
+                </div>
+                <div class="form-group" id="editInheritTypeArea">
+                    <label>유전 유형 (어떤 유전인지)</label>
+                    <input type="text" id="editInheritInput" placeholder="예시:(곱슬,적록색맹,등)">
                 </div>
                 <div class="form-group">
                     <label>부모 1</label>

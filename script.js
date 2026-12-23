@@ -7,7 +7,6 @@ const parent1Select = document.getElementById('parent1Select');
 const parent2Select = document.getElementById('parent2Select');
 const bloodInput = document.getElementById('bloodInput');
 const inheritInput = document.getElementById('inheritInput');
-const inheritCustomInput = document.getElementById('inheritCustomInput');
 const diseaseInput = document.getElementById('diseaseInput');
 const noteInput = document.getElementById('noteInput');
 
@@ -26,6 +25,9 @@ const resetViewBtn = document.getElementById('resetViewBtn');
 const zoomLabel = document.getElementById('zoomLabel');
 
 const toggleAllNotesBtn = document.getElementById('toggleAllNotesBtn');
+const saveJsonBtn = document.getElementById('saveJsonBtn');
+const loadJsonBtn = document.getElementById('loadJsonBtn');
+const loadJsonInput = document.getElementById('loadJsonInput');
 const saveImgBtn = document.getElementById('saveImgBtn');
 const clearBtn = document.getElementById('clearBtn');
 
@@ -36,7 +38,6 @@ const editNameInput = document.getElementById('editNameInput');
 const editGenderInput = document.getElementById('editGenderInput');
 const editBloodInput = document.getElementById('editBloodInput');
 const editInheritInput = document.getElementById('editInheritInput');
-const editInheritCustomInput = document.getElementById('editInheritCustomInput');
 const editDiseaseInput = document.getElementById('editDiseaseInput');
 const editParent1Select = document.getElementById('editParent1Select');
 const editParent2Select = document.getElementById('editParent2Select');
@@ -45,10 +46,30 @@ const cancelEditBtn = document.getElementById('cancelEditBtn');
 
 const NODE_W = 148;
 const CIRCLE_SIZE = 88;
-const WORLD_W = 2400;
-const WORLD_H = 1600;
+const WORLD_W = 10000;
+const WORLD_H = 8000;
 const TRUNK_COLOR = '#8b6a47';
 const TRUNK_WIDTH = 8;
+const STORAGE_KEY = 'family_tree_autosave_v1';
+
+const BLOOD_ALLELES = {
+    AA: ['A', 'A'],
+    AO: ['A', 'O'],
+    A_: ['A', '_'],
+    BB: ['B', 'B'],
+    BO: ['B', 'O'],
+    B_: ['B', '_'],
+    AB: ['A', 'B'],
+    OO: ['O', 'O'],
+    NONE: []
+};
+
+const DISEASE_ALLELES = {
+    NN: ['N', 'N'],
+    Nd: ['N', 'd'],
+    dd: ['d', 'd'],
+    NONE: []
+};
 
 let people = [];
 let partnerLinks = [];
@@ -61,12 +82,90 @@ let linkingState = null;
 let view = { scale: 1, x: 0, y: 0 };
 let spacePressed = false;
 const activePointers = new Map();
-let pinchStartDist = 0;
-let pinchStartScale = 1;
+let pinchState = null;
 let panState = null;
 
 const defaultMaleImg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23dbeafe'/%3E%3Ctext x='50' y='65' font-size='48' text-anchor='middle' fill='%232563eb'%3E%E7%94%B7%3C/text%3E%3C/svg%3E";
 const defaultFemaleImg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23fce7f3'/%3E%3Ctext x='50' y='65' font-size='48' text-anchor='middle' fill='%23db2777'%3E%E5%A5%B3%3C/text%3E%3C/svg%3E";
+
+function exportState() {
+    return {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        nextId,
+        view,
+        people,
+        partnerLinks
+    };
+}
+
+function saveAutoDraft() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(exportState()));
+    } catch (err) {
+        console.warn('자동 임시저장 실패:', err);
+    }
+}
+
+function applyState(data) {
+    if (!data || !Array.isArray(data.people)) return;
+    people = data.people;
+    partnerLinks = Array.isArray(data.partnerLinks) ? data.partnerLinks : [];
+    const maxId = people.reduce((m, p) => Math.max(m, Number(p.id) || 0), 0);
+    nextId = Math.max(Number(data.nextId) || 1, maxId + 1);
+    if (data.view && typeof data.view.scale === 'number') {
+        const savedX = Number(data.view.x) || 0;
+        const savedY = Number(data.view.y) || 0;
+        if (savedX === 0 && savedY === 0) {
+            const rect = canvasArea.getBoundingClientRect();
+            const focus = people[0];
+            const focusX = focus ? focus.x + NODE_W / 2 : 120 + NODE_W / 2;
+            const focusY = focus ? focus.y + CIRCLE_SIZE / 2 : 110 + CIRCLE_SIZE / 2;
+            view = { scale: data.view.scale, x: rect.width / 2 - focusX * data.view.scale, y: rect.height / 2 - focusY * data.view.scale };
+        } else {
+            view = { scale: data.view.scale, x: savedX, y: savedY };
+        }
+    }
+    selectedId = null;
+    applyViewTransform();
+    updateDropdowns();
+    render();
+    saveAutoDraft();
+}
+
+saveJsonBtn?.addEventListener('click', () => {
+    const payload = JSON.stringify(exportState(), null, 2);
+    saveAutoDraft();
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    a.href = url;
+    a.download = `family-tree-draft-${stamp}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+});
+
+loadJsonBtn?.addEventListener('click', () => {
+    loadJsonInput?.click();
+});
+
+loadJsonInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        try {
+            const parsed = JSON.parse(String(ev.target.result || ''));
+            applyState(parsed);
+            alert('중간저장 데이터를 불러왔습니다.');
+        } catch {
+            alert('올바른 JSON 중간저장 파일이 아닙니다.');
+        }
+    };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = '';
+});
 
 function applyViewTransform() {
     worldLayer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
@@ -86,13 +185,19 @@ function setZoom(nextScale, anchorX, anchorY) {
     view.x = ax - worldX * view.scale;
     view.y = ay - worldY * view.scale;
     applyViewTransform();
+    saveAutoDraft();
 }
 
 zoomInBtn?.addEventListener('click', () => setZoom(view.scale * 1.15));
 zoomOutBtn?.addEventListener('click', () => setZoom(view.scale / 1.15));
 resetViewBtn?.addEventListener('click', () => {
-    view = { scale: 1, x: 0, y: 0 };
+    const rect = canvasArea.getBoundingClientRect();
+    const focus = people[0];
+    const focusX = focus ? focus.x + NODE_W / 2 : 120 + NODE_W / 2;
+    const focusY = focus ? focus.y + CIRCLE_SIZE / 2 : 110 + CIRCLE_SIZE / 2;
+    view = { scale: 1, x: rect.width / 2 - focusX, y: rect.height / 2 - focusY };
     applyViewTransform();
+    saveAutoDraft();
 });
 
 canvasArea?.addEventListener('wheel', (e) => {
@@ -102,14 +207,31 @@ canvasArea?.addEventListener('wheel', (e) => {
     setZoom(view.scale * factor, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 
-// 배경 드래그 이동 & 두 손가락 핀치 줌
+function getTwoPointerMetrics(pts) {
+    const [a, b] = pts;
+    return {
+        dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2
+    };
+}
+
+// 배경 드래그 이동 & 두 손가락 이동(Pan) + 핀치 줌
 canvasArea?.addEventListener('pointerdown', (e) => {
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {
+        const rect = canvasArea.getBoundingClientRect();
         const pts = [...activePointers.values()];
-        pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        pinchStartScale = view.scale;
+        const m = getTwoPointerMetrics(pts);
+        pinchState = {
+            startDist: m.dist,
+            startScale: view.scale,
+            startMidX: m.midX - rect.left,
+            startMidY: m.midY - rect.top,
+            origX: view.x,
+            origY: view.y
+        };
         panState = null;
         return;
     }
@@ -135,13 +257,21 @@ canvasArea?.addEventListener('pointermove', (e) => {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
 
-    if (activePointers.size === 2 && pinchStartDist > 0) {
-        const pts = [...activePointers.values()];
-        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (activePointers.size === 2 && pinchState) {
         const rect = canvasArea.getBoundingClientRect();
-        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
-        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
-        setZoom(pinchStartScale * (dist / pinchStartDist), midX, midY);
+        const pts = [...activePointers.values()];
+        const m = getTwoPointerMetrics(pts);
+        const curMidX = m.midX - rect.left;
+        const curMidY = m.midY - rect.top;
+
+        const nextScale = Math.max(0.35, Math.min(2.5, pinchState.startScale * (m.dist / pinchState.startDist)));
+        const worldAnchorX = (pinchState.startMidX - pinchState.origX) / pinchState.startScale;
+        const worldAnchorY = (pinchState.startMidY - pinchState.origY) / pinchState.startScale;
+
+        view.scale = nextScale;
+        view.x = curMidX - worldAnchorX * nextScale;
+        view.y = curMidY - worldAnchorY * nextScale;
+        applyViewTransform();
         return;
     }
 
@@ -154,17 +284,20 @@ canvasArea?.addEventListener('pointermove', (e) => {
 
 function releaseCanvasPointer(e) {
     activePointers.delete(e.pointerId);
-    if (activePointers.size < 2) pinchStartDist = 0;
+    if (activePointers.size < 2) {
+        if (pinchState) saveAutoDraft();
+        pinchState = null;
+    }
     if (panState && panState.pointerId === e.pointerId) {
         panState = null;
         canvasArea.classList.remove('panning');
         if (canvasArea.hasPointerCapture(e.pointerId)) canvasArea.releasePointerCapture(e.pointerId);
+        saveAutoDraft();
     }
 }
 canvasArea?.addEventListener('pointerup', releaseCanvasPointer);
 canvasArea?.addEventListener('pointercancel', releaseCanvasPointer);
 
-// 접기/펼치기 버튼 (폼 & 모달)
 document.querySelectorAll('.collapse-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
         const target = document.getElementById(btn.dataset.target);
@@ -176,21 +309,41 @@ document.querySelectorAll('.collapse-btn').forEach((btn) => {
     });
 });
 
-// 직접 입력 토글
-function syncInheritCustom(selectEl, inputEl) {
-    if (!selectEl || !inputEl) return;
-    inputEl.classList.toggle('hidden', selectEl.value !== 'custom');
+function resolveInheritType(inputEl) {
+    if (!inputEl) return '상염색체 열성';
+    return inputEl.value.trim() || '상염색체 열성';
 }
-inheritInput?.addEventListener('change', () => syncInheritCustom(inheritInput, inheritCustomInput));
-editInheritInput?.addEventListener('change', () => syncInheritCustom(editInheritInput, editInheritCustomInput));
 
-function resolveInheritType(selectEl, customEl) {
-    if (!selectEl) return '상염색체 열성';
-    if (selectEl.value === 'custom') {
-        return (customEl?.value || '').trim() || '직접입력';
-    }
-    return selectEl.value;
+function syncDiseaseOptions(selectEl, reveal = false) {
+    if (!selectEl) return;
+    const hideOthers = selectEl.value === 'NONE' && !reveal;
+    [...selectEl.options].forEach((option) => {
+        if (option.value === 'NONE') return;
+        option.hidden = hideOthers;
+        option.disabled = hideOthers;
+    });
 }
+
+function syncInheritTypeVisibility(diseaseSelect, areaEl) {
+    if (!diseaseSelect || !areaEl) return;
+    areaEl.classList.toggle('hidden', !['Nd', 'dd'].includes(diseaseSelect.value));
+}
+
+[diseaseInput, editDiseaseInput].forEach((selectEl) => {
+    if (!selectEl) return;
+    selectEl.addEventListener('pointerdown', () => syncDiseaseOptions(selectEl, true));
+    selectEl.addEventListener('keydown', () => syncDiseaseOptions(selectEl, true));
+    selectEl.addEventListener('change', () => {
+        syncDiseaseOptions(selectEl);
+        syncInheritTypeVisibility(
+            selectEl,
+            selectEl === diseaseInput ? document.getElementById('inheritTypeArea') : document.getElementById('editInheritTypeArea')
+        );
+    });
+    syncDiseaseOptions(selectEl);
+});
+syncInheritTypeVisibility(diseaseInput, document.getElementById('inheritTypeArea'));
+syncInheritTypeVisibility(editDiseaseInput, document.getElementById('editInheritTypeArea'));
 
 geneModeRadios.forEach((radio) => {
     radio.addEventListener('change', (e) => {
@@ -204,11 +357,17 @@ geneModeRadios.forEach((radio) => {
 parent1Select?.addEventListener('change', updateAutoPreview);
 parent2Select?.addEventListener('change', updateAutoPreview);
 
-function crossGenes(g1, g2) {
+function crossGenes(g1, g2, alleleMap) {
+    const a1 = Array.isArray(g1) ? g1 : (alleleMap[g1] || []);
+    const a2 = Array.isArray(g2) ? g2 : (alleleMap[g2] || []);
+    if (a1.length === 0 || a2.length === 0) return [];
+
     const out = [];
-    for (const a of g1) {
-        for (const b of g2) {
+    for (const a of a1) {
+        for (const b of a2) {
             const pair = [a, b].sort((x, y) => {
+                if (x === '_' && y !== '_') return 1;
+                if (y === '_' && x !== '_') return -1;
                 if (x === 'O' && y !== 'O') return 1;
                 if (y === 'O' && x !== 'O') return -1;
                 if (x === 'd' && y === 'N') return 1;
@@ -222,6 +381,7 @@ function crossGenes(g1, g2) {
 }
 
 function getProbText(arr) {
+    if (!arr || arr.length === 0) return '선택 안함 / 계산 불가';
     const counts = {};
     arr.forEach((x) => { counts[x] = (counts[x] || 0) + 1; });
     return Object.entries(counts)
@@ -237,21 +397,30 @@ function updateAutoPreview() {
         autoResultBox.innerHTML = '부모 2명을 선택하면 유전 확률을 계산합니다.';
         return;
     }
+    const bloodProbs = getProbText(crossGenes(p1.blood, p2.blood, BLOOD_ALLELES));
+    const diseaseProbs = getProbText(crossGenes(p1.disease, p2.disease, DISEASE_ALLELES));
     autoResultBox.innerHTML = `
         <b>[유전 확률 예측]</b><br>
-        • 혈액형: ${getProbText(crossGenes(p1.blood, p2.blood))}<br>
-        • 유전병: ${getProbText(crossGenes(p1.disease, p2.disease))}
+        • 혈액형: ${bloodProbs}<br>
+        • 유전병: ${diseaseProbs}
     `;
 }
 
 function getBloodShort(g) {
-    if (g === 'AA' || g === 'AO') return 'A형';
-    if (g === 'BB' || g === 'BO') return 'B형';
+    if (!g || g === 'NONE') return '';
+    if (g === 'AA' || g === 'AO' || g === 'A_') return 'A형';
+    if (g === 'BB' || g === 'BO' || g === 'B_') return 'B형';
     if (g === 'AB') return 'AB형';
     return 'O형';
 }
 
+function formatBloodLabel(g) {
+    if (!g || g === 'NONE') return '';
+    return `${getBloodShort(g)}(${g})`;
+}
+
 function formatDiseaseLabel(person) {
+    if (!person.disease || person.disease === 'NONE') return '';
     const inheritType = person.inheritType || '상염색체 열성';
     if (person.disease === 'Nd') return `보인(${inheritType})-${person.disease}`;
     if (person.disease === 'dd') return `발현(${inheritType})-${person.disease}`;
@@ -266,14 +435,15 @@ function togglePartnerLink(idA, idB) {
     if (idx >= 0) partnerLinks.splice(idx, 1);
     else partnerLinks.push({ a: idA, b: idB });
     drawLines();
+    saveAutoDraft();
 }
 
 personForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const mode = document.querySelector('input[name="geneMode"]:checked')?.value || 'manual';
-    let blood = bloodInput?.value || 'OO';
-    let disease = diseaseInput?.value || 'NN';
-    const inheritType = resolveInheritType(inheritInput, inheritCustomInput);
+    let blood = bloodInput?.value || 'NONE';
+    let disease = diseaseInput?.value || 'NONE';
+    const inheritType = resolveInheritType(inheritInput);
     const partnerId = partnerSelect?.value ? Number(partnerSelect.value) : null;
     const p1Id = parent1Select?.value ? Number(parent1Select.value) : null;
     const p2Id = parent2Select?.value ? Number(parent2Select.value) : null;
@@ -285,10 +455,10 @@ personForm?.addEventListener('submit', (e) => {
             alert('자동 계산을 위해 부모 2명을 선택해주세요.');
             return;
         }
-        const bList = crossGenes(p1.blood, p2.blood);
-        const dList = crossGenes(p1.disease, p2.disease);
-        blood = bList[Math.floor(Math.random() * bList.length)];
-        disease = dList[Math.floor(Math.random() * dList.length)];
+        const bList = crossGenes(p1.blood, p2.blood, BLOOD_ALLELES);
+        const dList = crossGenes(p1.disease, p2.disease, DISEASE_ALLELES);
+        blood = bList.length > 0 ? bList[Math.floor(Math.random() * bList.length)] : 'NONE';
+        disease = dList.length > 0 ? dList[Math.floor(Math.random() * dList.length)] : 'NONE';
     }
 
     const gender = genderInput?.value || 'male';
@@ -322,12 +492,11 @@ personForm?.addEventListener('submit', (e) => {
         selectedId = person.id;
         updateDropdowns();
         render();
+        saveAutoDraft();
         personForm.reset();
+        syncDiseaseOptions(diseaseInput);
+        syncInheritTypeVisibility(diseaseInput, document.getElementById('inheritTypeArea'));
         if (photoInput) photoInput.value = '';
-        if (inheritCustomInput) {
-            inheritCustomInput.value = '';
-            inheritCustomInput.classList.add('hidden');
-        }
         if (manualGeneArea) manualGeneArea.style.display = 'block';
         if (autoGeneArea) autoGeneArea.style.display = 'none';
     };
@@ -362,21 +531,13 @@ function openEditModal(person) {
     if (editPhotoInput) editPhotoInput.value = '';
     editNameInput.value = person.name;
     editGenderInput.value = person.gender;
-    editBloodInput.value = person.blood;
-    editDiseaseInput.value = person.disease;
+    editBloodInput.value = person.blood || 'NONE';
+    editDiseaseInput.value = person.disease || 'NONE';
+    syncDiseaseOptions(editDiseaseInput);
+    syncInheritTypeVisibility(editDiseaseInput, document.getElementById('editInheritTypeArea'));
     editNoteInput.value = person.note || '';
 
-    const presetTypes = ['상염색체 열성', '상염색체 우성', 'X연관 열성', 'X연관 우성', '미토콘드리아'];
-    const currentType = person.inheritType || '상염색체 열성';
-    if (presetTypes.includes(currentType)) {
-        editInheritInput.value = currentType;
-        editInheritCustomInput.value = '';
-        editInheritCustomInput.classList.add('hidden');
-    } else {
-        editInheritInput.value = 'custom';
-        editInheritCustomInput.value = currentType;
-        editInheritCustomInput.classList.remove('hidden');
-    }
+    editInheritInput.value = person.inheritType || '상염색체 열성';
 
     const candidates = people.filter((p) => p.id !== person.id);
     const opts = '<option value="">-- 선택 안함 --</option>' + candidates.map((p) =>
@@ -411,7 +572,7 @@ editForm?.addEventListener('submit', (e) => {
         person.gender = editGenderInput.value;
         person.blood = editBloodInput.value;
         person.disease = editDiseaseInput.value;
-        person.inheritType = resolveInheritType(editInheritInput, editInheritCustomInput);
+        person.inheritType = resolveInheritType(editInheritInput);
         person.note = editNoteInput.value.trim();
 
         const p1 = editParent1Select.value ? Number(editParent1Select.value) : null;
@@ -427,6 +588,7 @@ editForm?.addEventListener('submit', (e) => {
 
         updateDropdowns();
         render();
+        saveAutoDraft();
         closeEditModal();
     };
 
@@ -445,6 +607,7 @@ window.toggleCardNote = function(id) {
     if (!p) return;
     p.noteCollapsed = !p.noteCollapsed;
     render();
+    saveAutoDraft();
 };
 
 toggleAllNotesBtn?.addEventListener('click', () => {
@@ -453,6 +616,7 @@ toggleAllNotesBtn?.addEventListener('click', () => {
     const shouldCollapse = withNotes.some((p) => !p.noteCollapsed);
     withNotes.forEach((p) => { p.noteCollapsed = shouldCollapse; });
     render();
+    saveAutoDraft();
 });
 
 function render() {
@@ -476,6 +640,8 @@ function render() {
             `
             : '';
 
+        const geneText = [formatBloodLabel(p.blood), formatDiseaseLabel(p)].filter(Boolean).join(' · ');
+
         node.innerHTML = `
             <div class="circle-wrap">
                 <span class="gender-badge">${p.gender === 'male' ? '男' : '女'}</span>
@@ -485,7 +651,7 @@ function render() {
             </div>
             <div class="person-meta">
                 <div class="person-name">${p.name}</div>
-                <div class="person-gene">${getBloodShort(p.blood)} · ${formatDiseaseLabel(p)}</div>
+                ${geneText ? `<div class="person-gene">${geneText}</div>` : ''}
                 ${noteSection}
             </div>
         `;
@@ -554,7 +720,8 @@ function bindNodeEvents(element, person) {
             e.target.classList.contains('delete-btn') ||
             e.target.classList.contains('link-handle') ||
             e.target.classList.contains('note-toggle-btn') ||
-            spacePressed
+            spacePressed ||
+            activePointers.size >= 2
         ) return;
         e.stopPropagation();
         selectedId = person.id;
@@ -590,6 +757,7 @@ function bindNodeEvents(element, person) {
         element.style.zIndex = '';
         if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
         if (movedDist < 6) openEditModal(person);
+        else saveAutoDraft();
     };
     element.addEventListener('pointerup', stop);
     element.addEventListener('pointercancel', stop);
@@ -703,6 +871,7 @@ document.addEventListener('keydown', (e) => {
         nodeEl.style.left = `${person.x}px`;
         nodeEl.style.top = `${person.y}px`;
         drawLines();
+        saveAutoDraft();
     }
 });
 
@@ -717,6 +886,7 @@ window.deletePerson = function(id) {
     if (selectedId === id) selectedId = null;
     updateDropdowns();
     render();
+    saveAutoDraft();
 };
 
 clearBtn?.addEventListener('click', () => {
@@ -724,6 +894,7 @@ clearBtn?.addEventListener('click', () => {
         people = [];
         partnerLinks = [];
         selectedId = null;
+        localStorage.removeItem(STORAGE_KEY);
         updateDropdowns();
         render();
     }
@@ -831,9 +1002,12 @@ saveImgBtn?.addEventListener('click', async () => {
         ctx.textAlign = 'center';
         ctx.fillText(p.name, cx, p.y + CIRCLE_SIZE + 20);
 
-        ctx.fillStyle = '#9a3412';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(`${getBloodShort(p.blood)} · ${formatDiseaseLabel(p)}`, cx, p.y + CIRCLE_SIZE + 34);
+        const geneText = [formatBloodLabel(p.blood), formatDiseaseLabel(p)].filter(Boolean).join(' · ');
+        if (geneText) {
+            ctx.fillStyle = '#9a3412';
+            ctx.font = 'bold 10px sans-serif';
+            ctx.fillText(geneText, cx, p.y + CIRCLE_SIZE + 34);
+        }
 
         if (p.note && !p.noteCollapsed) {
             ctx.fillStyle = '#475569';
@@ -850,4 +1024,14 @@ saveImgBtn?.addEventListener('click', async () => {
     a.click();
 });
 
-applyViewTransform();
+// 시작 시 자동 임시저장 복원
+try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+        applyState(JSON.parse(saved));
+    } else {
+        resetViewBtn?.click();
+    }
+} catch {
+    applyViewTransform();
+}
