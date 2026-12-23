@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>원형 가계도(족보) 메이커</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <aside class="sidebar">
+            <h2>🧬 가계도 메이커</h2>
+            <p class="desc">드래그로 이동, 클릭으로 수정, 🔗로 가로선 연결</p>
+
+            <form id="personForm">
+                <div class="form-group">
+                    <label>사진 업로드</label>
+                    <input type="file" id="photoInput" accept="image/*">
+                </div>
+
+                <div class="form-group">
+                    <label>이름</label>
+                    <input type="text" id="nameInput" placeholder="" required>
+                </div>
+
+                <div class="form-group">
+                    <label>성별 구분</label>
+                    <select id="genderInput">
+                        <option value="male">男 (남성)</option>
+                        <option value="female">女 (여성)</option>
+                    </select>
+                </div>
+
+                <hr>
+                <h4>🌳 관계 연결 (男-男 / 女-女 가능)</h4>
+                <div class="form-group">
+                    <label>배우자/파트너 연결 (가로선)</label>
+                    <select id="partnerSelect"><option value="">-- 선택 안함 --</option></select>
+                </div>
+                <div class="form-group">
+                    <label>부모 선택 1 (세로 직각선)</label>
+                    <select id="parent1Select"><option value="">-- 선택 안함 --</option></select>
+                </div>
+                <div class="form-group">
+                    <label>부모 선택 2 (세로 직각선)</label>
+                    <select id="parent2Select"><option value="">-- 선택 안함 --</option></select>
+                </div>
+
+                <hr>
+                <h4>🩸 유전 정보 (혈액형 / 유전병)</h4>
+                <div class="form-group radio-group">
+                    <label><input type="radio" name="geneMode" value="manual" checked> 수동 입력</label>
+                    <label><input type="radio" name="geneMode" value="auto"> 자동 계산</label>
+                </div>
+
+                <div id="manualGeneArea">
+                    <div class="form-group">
+                        <label>혈액형 (유전자형)</label>
+                        <select id="bloodInput">
+                            <option value="AA">A형 (AA)</option>
+                            <option value="AO">A형 (AO)</option>
+                            <option value="BB">B형 (BB)</option>
+                            <option value="BO">B형 (BO)</option>
+                            <option value="AB">AB형 (AB)</option>
+                            <option value="OO" selected>O형 (OO)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>유전병 여부</label>
+                        <select id="diseaseInput">
+                            <option value="NN">정상 (NN)</option>
+                            <option value="Nd">보인자 (Nd)</option>
+                            <option value="dd">발현됨 (dd)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="autoGeneArea" style="display: none;">
+                    <div class="info-box" id="autoResultBox">
+                        부모 2명을 선택하면 유전 확률을 계산합니다.
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>특이사항 / 메모</label>
+                    <textarea id="noteInput" rows="2" placeholder=""></textarea>
+                </div>
+
+                <button type="submit" class="btn-add">족보에 추가하기</button>
+            </form>
+
+            <div class="actions">
+                <button type="button" id="saveImgBtn" class="btn-save">이미지로 저장 (PNG)</button>
+                <button type="button" id="clearBtn" class="btn-clear">전체 초기화</button>
+            </div>
+        </aside>
+
+        <main class="canvas-area" id="canvasArea">
+            <svg id="linesLayer"></svg>
+            <div id="nodesLayer"></div>
+        </main>
+    </div>
+
+    <!-- 인물 수정 모달 -->
+    <div id="editModal" class="modal hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+            <h3>인물 수정</h3>
+            <form id="editForm">
+                <div class="form-group">
+                    <label>사진 변경 (선택)</label>
+                    <input type="file" id="editPhotoInput" accept="image/*">
+                </div>
+                <div class="form-group">
+                    <label>이름</label>
+                    <input type="text" id="editNameInput" required>
+                </div>
+                <div class="form-group">
+                    <label>성별 구분</label>
+                    <select id="editGenderInput">
+                        <option value="male">男 (남성)</option>
+                        <option value="female">女 (여성)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>혈액형 (유전자형)</label>
+                    <select id="editBloodInput">
+                        <option value="AA">A형 (AA)</option>
+                        <option value="AO">A형 (AO)</option>
+                        <option value="BB">B형 (BB)</option>
+                        <option value="BO">B형 (BO)</option>
+                        <option value="AB">AB형 (AB)</option>
+                        <option value="OO">O형 (OO)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>유전병 여부</label>
+                    <select id="editDiseaseInput">
+                        <option value="NN">정상 (NN)</option>
+                        <option value="Nd">보인자 (Nd)</option>
+                        <option value="dd">발현됨 (dd)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>부모 1</label>
+                    <select id="editParent1Select"><option value="">-- 선택 안함 --</option></select>
+                </div>
+                <div class="form-group">
+                    <label>부모 2</label>
+                    <select id="editParent2Select"><option value="">-- 선택 안함 --</option></select>
+                </div>
+                <div class="form-group">
+                    <label>특이사항 / 메모</label>
+                    <textarea id="editNoteInput" rows="2"></textarea>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" class="btn-add">저장</button>
+                    <button type="button" id="cancelEditBtn" class="btn-cancel">취소</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
